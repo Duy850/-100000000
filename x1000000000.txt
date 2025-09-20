@@ -1,0 +1,72 @@
+-- Server-side script: safe Luck system for YOUR OWN game
+-- Tạo leaderstats Luck và LuckMultiplier, và hàm Roll để sử dụng khi cần
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+-- RemoteEvent để client yêu cầu roll (dùng cẩn thận, validate server-side)
+local rollEvent = ReplicatedStorage:FindFirstChild("RequestRoll")
+if not rollEvent then
+    rollEvent = Instance.new("RemoteEvent")
+    rollEvent.Name = "RequestRoll"
+    rollEvent.Parent = ReplicatedStorage
+end
+
+-- Tạo leaderstats khi player vào
+local function onPlayerAdded(player)
+    local leaderstats = Instance.new("Folder")
+    leaderstats.Name = "leaderstats"
+    leaderstats.Parent = player
+
+    local luck = Instance.new("IntValue")
+    luck.Name = "Luck"
+    luck.Value = 0 -- base luck
+    luck.Parent = leaderstats
+
+    local mult = Instance.new("NumberValue")
+    mult.Name = "LuckMultiplier"
+    mult.Value = 1 -- mặc định 1x
+    mult.Parent = leaderstats
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+
+-- Server-side Roll (validate và trả kết quả về client)
+local function serverRoll(player)
+    if not player or not player.Parent then return end
+    local stats = player:FindFirstChild("leaderstats")
+    if not stats then return end
+    local luck = stats:FindFirstChild("Luck")
+    local mult = stats:FindFirstChild("LuckMultiplier")
+    if not luck or not mult then return end
+
+    -- Ví dụ công thức: effectiveLuck = luck + (base * multiplier)
+    local effective = luck.Value * mult.Value
+
+    -- Một hàm random an toàn: probability tăng theo effective
+    -- Giả sử effective càng lớn -> càng dễ thắng một "rare drop"
+    local chance = math.clamp(effective / 1000000, 0, 0.999) 
+    -- clamp để không bao giờ đạt 100% (tùy mày chỉnh)
+    
+    local rand = math.random()
+    local success = rand < chance
+
+    -- Trả kết quả (server-side quyết định tất cả)
+    return {
+        success = success,
+        effectiveLuck = effective,
+        rand = rand,
+        chance = chance
+    }
+end
+
+-- Khi client yêu cầu roll, server tính và gửi kết quả qua RemoteEvent
+rollEvent.OnServerEvent:Connect(function(player)
+    -- Optional: rate-limit hoặc kiểm tra điều kiện để tránh spam
+    local result = serverRoll(player)
+    -- Gửi kết quả lại cho player (có thể dùng RemoteEvent:FireClient)
+    rollEvent:FireClient(player, result)
+end)
+
+-- Utility: command cho dev để set multiplier (chỉ trong dev mode)
+game:GetService("RunService").Stepped:Connect(function() end) -- giữ script chạy
